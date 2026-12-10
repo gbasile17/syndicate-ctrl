@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>synctl · Status</title>
+<style>
+:root{color-scheme:dark;--bg:#10141d;--card:#1a2230;--line:#303c50;--text:#e7edf8;--muted:#9aabc3;--green:#5cdbb0;--amber:#f0c76b;--red:#f28c95}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,sans-serif}main{max-width:960px;margin:auto;padding:34px 22px}header{display:flex;align-items:center;justify-content:space-between;gap:16px}h1{font-size:28px;letter-spacing:-1px;margin:0}small,.muted{color:var(--muted)}.tag{font-size:12px;border:1px solid var(--line);border-radius:30px;padding:7px 11px;white-space:nowrap}#banner{margin:25px 0 12px;padding:17px 20px;background:var(--card);border-left:4px solid var(--amber);border-radius:7px;font-weight:600}#banner.good{border-color:var(--green)}#banner.lost{border-color:var(--red)}#summary{font-size:13px;color:var(--muted);margin-bottom:23px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:17px}.head{display:flex;justify-content:space-between;gap:10px;align-items:center}.head h2{font-size:15px;margin:0}.badge{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--amber)}.online{color:var(--green)}.disabled{color:var(--muted)}.offline{color:var(--red)}.detail{font-size:13px;line-height:1.5;color:var(--muted);margin:12px 0 0;overflow-wrap:anywhere}h3{font-size:12px;text-transform:uppercase;letter-spacing:1.8px;color:var(--muted);margin:29px 0 12px}.decks{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.deck{min-width:0}.deck strong{display:block;font-size:13px;margin-bottom:9px}.track{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:19px}.deck .muted{font-size:12px;margin-top:7px}#events{background:var(--card);border:1px solid var(--line);border-radius:12px;max-height:260px;overflow:auto;padding:8px 16px}.event{display:flex;gap:14px;padding:10px 0;font-size:12px;line-height:1.5;border-bottom:1px solid var(--line)}.event:last-child{border:0}.event time{color:var(--muted);min-width:56px}.event span{overflow-wrap:anywhere}footer{font-size:12px;color:var(--muted);line-height:1.8;margin-top:24px}code{color:#c7d5e9}#transport{overflow-wrap:anywhere}.stale .card{opacity:.5}@media(max-width:550px){main{padding:24px 16px}.decks{grid-template-columns:repeat(2,1fr)}header{align-items:flex-start}.tag{font-size:10px}}
+</style></head><body><main>
+<header><div><h1>synctl <span class="muted">/ status</span></h1><small>Hardware and application connections</small></div><span class="tag">LOCAL · READ ONLY</span></header>
+<div id="banner" role="status" aria-live="polite">Connecting to the bridge…</div><div id="summary">Waiting for status</div>
+<section id="connections" class="grid" aria-label="Connections"></section>
+<h3>Decks</h3><section id="decks" class="decks" aria-label="Deck status"></section>
+<h3>Recent connection events</h3><section id="events" aria-label="Recent connection events"></section>
+<footer><div id="transport"></div><div>Refreshes every second. This page cannot change playback. Failed commands are never queued for recovery.</div><div>Keep the Push power adapter connected. After recovery, release and press controls again.</div></footer>
+</main><script>
+'use strict';
+const $=id=>document.getElementById(id);const main=document.querySelector('main');
+function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+function duration(seconds){const n=Math.floor(seconds);return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');}
+let lastSuccess=null;
+async function poll(){
+ try{
+  const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(2500)});if(!response.ok)throw new Error('HTTP '+response.status);
+  const s=await response.json();if(s.snapshot_age_seconds>3)throw new Error('stale');lastSuccess=Date.now();main.classList.remove('stale');
+  const outputs=s.components.filter(c=>['display','leds'].includes(c.name.split(':')[0]));const degraded=outputs.some(c=>!['online','disabled'].includes(c.state));
+  $('banner').className=s.controls_ready?'good':'';
+  $('banner').textContent=s.controls_ready?(degraded?'Controls ready · presentation recovering':'Controls ready'):'Controls paused · waiting for connection and feedback';
+  $('summary').textContent=s.mode+' · Uptime '+duration(s.uptime_seconds)+' · Feedback '+(s.feedback_age_seconds===null?'not received':s.feedback_age_seconds.toFixed(1)+'s ago')+' · MIDI generation '+s.input_generation;
+  $('connections').replaceChildren(...s.components.map(c=>{const card=el('article',undefined,'card');const head=el('div',undefined,'head');head.append(el('h2',c.name.split(':').slice(1).join(':')),el('span',c.state,'badge '+c.state));card.append(head,el('p',c.detail,'detail'));return card;}));
+  $('decks').replaceChildren(...s.decks.map(d=>{const card=el('article',undefined,'card deck');card.append(el('strong','DECK '+d.number),el('div',d.loaded===false?'Empty':d.title||'Unknown','track'),el('div',(d.playing===true?'Playing':d.playing===false?'Paused':'Unknown')+(d.bpm?' · '+d.bpm.toFixed(1)+' BPM':''),'muted'));return card;}));
+  $('events').replaceChildren(...s.events.slice().reverse().map(e=>{const row=el('div',undefined,'event');row.append(el('time','+'+duration(e.seconds)),el('span',e.message));return row;}));
+  if(!s.events.length)$('events').append(el('p','No connection changes yet.','muted'));
+  $('transport').textContent='OSC → '+s.command_destination+' · Feedback ← '+s.feedback_bind+' · Root '+s.root;
+ }catch(error){main.classList.add('stale');$('banner').className='lost';$('banner').textContent=error.message==='stale'?'Status stale · control loop is not reporting':'Bridge status unavailable';$('summary').textContent=lastSuccess?'Last contact '+Math.floor((Date.now()-lastSuccess)/1000)+'s ago. Retrying automatically.':'The bridge may be stopped, or the status port may have changed. Retrying automatically.';}
+ setTimeout(poll,1000);
+}
+poll();
+</script></body></html>

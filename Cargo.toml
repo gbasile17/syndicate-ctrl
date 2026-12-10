@@ -1,0 +1,21 @@
+[package]
+name = "synctl"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.104"
+clap = { version = "4.6.7", features = ["derive"] }
+ctrlc = "3.5.2"
+embedded-graphics = "0.8.2"
+midir = "0.11.1"
+rosc = "0.11.4"
+rusb = { version = "0.9.4", features = ["vendored"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0"
+toml = "1.1.8"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+coremidi = "0.9.2"
+coremidi-sys = "3.2.1"
+core-foundation-sys = "0.8.7"
