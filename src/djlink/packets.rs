@@ -385,7 +385,7 @@ pub fn master_response(id: &Identity) -> Vec<u8> {
 }
 
 /// Commands that arrive on port 50001 and concern us.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
     /// Another device asks us (the master) to yield to it.
     MasterRequest { from: u8 },
@@ -393,8 +393,8 @@ pub enum Command {
     MasterResponse { from: u8, yielded: bool },
     /// Sync on/off or become-master instruction (from a mixer or another player).
     SyncControl { from: u8, command: u8 },
-    /// A beat from another device.
-    Beat { from: u8 },
+    /// A beat from another device: effective BPM (track BPM x pitch) and position in the bar.
+    Beat { from: u8, bpm: f64, beat_in_bar: u8 },
 }
 
 pub fn parse_command(p: &[u8]) -> Option<Command> {
@@ -412,7 +412,14 @@ pub fn parse_command(p: &[u8]) -> Option<Command> {
             from,
             command: p[0x2b],
         }),
-        T_BEAT => Some(Command::Beat { from }),
+        T_BEAT if p.len() >= 0x5d => {
+            let pitch = be(p, 0x55, 3) as f64 / f64::from(0x10_0000);
+            Some(Command::Beat {
+                from,
+                bpm: be(p, 0x5a, 2) as f64 / 100.0 * pitch,
+                beat_in_bar: p[0x5c],
+            })
+        }
         _ => None,
     }
 }
@@ -543,8 +550,12 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_command(&beat(&other, 128.0, 1)),
-            Some(Command::Beat { from: 2 })
+            parse_command(&beat(&other, 128.0, 3)),
+            Some(Command::Beat {
+                from: 2,
+                bpm: 128.0,
+                beat_in_bar: 3
+            })
         );
     }
 

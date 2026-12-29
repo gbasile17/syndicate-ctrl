@@ -16,6 +16,7 @@ pub const STATUS_INTERVAL: Duration = Duration::from_millis(200);
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_millis(1500);
 const PEER_TIMEOUT: Duration = Duration::from_secs(10);
 const MASTER_RETRY: Duration = Duration::from_secs(2);
+const STATUS_STALE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outgoing {
@@ -30,6 +31,8 @@ pub struct Peer {
     pub ip: Ipv4Addr,
     pub last_seen: Instant,
     pub status: Option<PeerStatus>,
+    /// When the last status packet arrived (a master that stops reporting is no longer master).
+    pub status_at: Option<Instant>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,9 +95,11 @@ impl Brain {
 
     /// The device currently reporting itself as master (other than us).
     pub fn current_master(&self) -> Option<&Peer> {
-        self.peers
-            .values()
-            .find(|p| p.status.is_some_and(|s| s.master) && p.number != self.id.number)
+        self.peers.values().find(|p| {
+            p.status.is_some_and(|s| s.master)
+                && p.number != self.id.number
+                && p.status_at.is_some_and(|t| t.elapsed() < STATUS_STALE)
+        })
     }
 
     pub fn on_announce(
@@ -118,6 +123,7 @@ impl Brain {
                     ip: from,
                     last_seen: now,
                     status: None,
+                    status_at: None,
                 });
                 peer.name = a.name.clone();
                 peer.ip = from;
@@ -168,10 +174,12 @@ impl Brain {
             ip: from,
             last_seen: now,
             status: None,
+            status_at: None,
         });
         peer.ip = from;
         peer.last_seen = now;
         peer.status = Some(s);
+        peer.status_at = Some(now);
 
         if s.master {
             match s.yielding_to {
@@ -238,6 +246,18 @@ impl Brain {
             _ => {}
         }
         out
+    }
+
+    /// The real player currently holding tempo master (not a mixer, not us).
+    pub fn player_master(&self) -> Option<&Peer> {
+        self.current_master()
+            .filter(|p| p.status.is_some_and(|s| !s.is_mixer))
+    }
+
+    /// The DJ took the clock back in Syndicate: hold DJ Link master again so players follow it.
+    pub fn retake_master(&mut self, now: Instant) -> Vec<Outgoing> {
+        self.deferring = false;
+        self.become_master(now, true)
     }
 
     /// Start taking the master role: ask the current master, or assert it if there is none.

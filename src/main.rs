@@ -14,6 +14,7 @@ mod osc;
 mod pad_leds;
 mod recovery;
 mod screen_buttons;
+mod snet;
 mod status;
 mod tempo;
 mod volume;
@@ -118,6 +119,9 @@ enum Command {
         /// Switch these players into BEAT SYNC when they appear, e.g. --sync 1 --sync 2.
         #[arg(long = "sync")]
         sync_players: Vec<u8>,
+        /// Two-way sync: when a player is master, Syndicate follows it via Syndicate NET.
+        #[arg(long)]
+        syndicate_net: bool,
         #[arg(long, default_value_t = 0)]
         seconds: u64,
     },
@@ -196,6 +200,7 @@ fn main() -> Result<()> {
             always_play,
             latency_ms,
             sync_players,
+            syndicate_net,
             seconds,
         } => {
             let mut cfg = config::load(&cli.config)?.djlink;
@@ -209,6 +214,7 @@ fn main() -> Result<()> {
                 cfg.latency_ms = l;
             }
             cfg.always_play |= always_play;
+            cfg.syndicate_net |= syndicate_net;
             if !sync_players.is_empty() {
                 cfg.sync_players = sync_players;
             }

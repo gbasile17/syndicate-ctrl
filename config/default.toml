@@ -22,3 +22,4 @@ interface = ""         # local IPv4 on the DJ Link network; empty = auto (link-l
 take_master = true     # hold master whenever no other device does
 sync_players = []      # e.g. [1, 2] = switch those players into BEAT SYNC when they appear
 latency_ms = 0.0       # + sends beats later, - earlier; tune by ear
+syndicate_net = false  # two-way: when a player is master, Syndicate follows it (needs ENABLE SYNDICATE NET)

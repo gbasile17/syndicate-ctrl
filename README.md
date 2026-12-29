@@ -11,7 +11,7 @@ The executable is **`synctl`**.
 - Compiled controller modules with shared discovery, recovery, status, and LED output. See [Adding a controller module](docs/adding-a-controller.md).
 - Automatic recovery from MIDI disconnects, output failures, and application feedback loss.
 - Read-only local status dashboard at **http://127.0.0.1:9097/**.
-- **Pro DJ Link tempo master:** Syndicate's Ableton Link clock drives CDJ/XDJ players in BEAT SYNC (`synctl djlink`). See [docs/djlink.md](docs/djlink.md).
+- **Pro DJ Link tempo master:** Syndicate's Ableton Link clock drives CDJ/XDJ players in BEAT SYNC (`synctl djlink`); with `--syndicate-net` Syndicate also follows a player that is master (Syndicate NET). See [docs/djlink.md](docs/djlink.md).
 
 Syndicate remains authoritative. The bridge follows OSC feedback and discards pending actions during recovery rather than replaying them later.
 
@@ -131,6 +131,7 @@ Main implementation areas:
 | `src/display.rs`, `src/pad_leds.rs` | Push presentation |
 | `src/status.rs`, `assets/status.html` | Local status dashboard |
 | `src/djlink/` | Pro DJ Link virtual player: packets, Ableton Link clock, tempo master handoff |
+| `src/snet/` | Syndicate NET (reverse-engineered): packets and clock election |
 
 ## Documentation
 

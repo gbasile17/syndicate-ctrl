@@ -30,6 +30,10 @@ pub trait Clock: Send + Sync {
     fn now_micros(&self) -> i64;
     /// Clock time of a beat position on the current timeline.
     fn time_at_beat(&self, beat: f64) -> i64;
+    /// Change the shared tempo (all Link peers follow).
+    fn set_tempo(&self, bpm: f64);
+    /// Put `beat` at clock time `micros` for the whole session (phase alignment to an outside clock).
+    fn force_beat_at(&self, beat: f64, micros: i64);
 }
 
 /// Ableton Link peer. Quantum 4 = one bar, so beat 0 of the bar matches Link's bar phase.
@@ -71,6 +75,29 @@ impl Clock for LinkClock {
         self.link.capture_app_session_state(&mut state);
         state.time_at_beat(beat, QUANTUM)
     }
+    fn set_tempo(&self, bpm: f64) {
+        let mut state = self.state.lock().unwrap();
+        self.link.capture_app_session_state(&mut state);
+        state.set_tempo(bpm.clamp(20.0, 999.0), self.link.clock_micros());
+        self.link.commit_app_session_state(&state);
+    }
+    fn force_beat_at(&self, beat: f64, micros: i64) {
+        let mut state = self.state.lock().unwrap();
+        self.link.capture_app_session_state(&mut state);
+        state.force_beat_at_time(beat, micros, QUANTUM);
+        self.link.commit_app_session_state(&state);
+    }
+}
+
+/// Phase correction toward an outside beat: given our beat position `beat_now` at the moment the
+/// outside beat `beat_in_bar` (1..=4) happened, return the integer beat it should be, or None if we
+/// are already within `tolerance_beats`.
+pub fn phase_target(beat_now: f64, beat_in_bar: u8, tolerance_beats: f64) -> Option<f64> {
+    let want = f64::from(beat_in_bar.clamp(1, 4) - 1);
+    // Nearest integer k with k mod 4 == want.
+    let base = (beat_now - want) / 4.0;
+    let k = base.round() * 4.0 + want;
+    ((beat_now - k).abs() > tolerance_beats).then_some(k)
 }
 
 #[cfg(test)]
@@ -84,6 +111,16 @@ mod tests {
             beat,
             peers: 1,
         }
+    }
+
+    #[test]
+    fn phase_targets_pick_the_nearest_matching_bar_position() {
+        assert_eq!(phase_target(8.02, 1, 0.01), Some(8.0));
+        assert_eq!(phase_target(8.005, 1, 0.01), None);
+        assert_eq!(phase_target(9.9, 3, 0.01), Some(10.0));
+        assert_eq!(phase_target(7.6, 1, 0.01), Some(8.0));
+        assert_eq!(phase_target(5.4, 2, 0.01), Some(5.0));
+        assert_eq!(phase_target(0.1, 4, 0.01), Some(-1.0));
     }
 
     #[test]

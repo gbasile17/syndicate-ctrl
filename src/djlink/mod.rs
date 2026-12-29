@@ -51,6 +51,10 @@ pub struct DjLinkConfig {
     /// Player numbers to switch into BEAT SYNC when they appear, e.g. [1, 2].
     #[serde(default)]
     pub sync_players: Vec<u8>,
+    /// Two-way sync with Syndicate: while a player is tempo master, take Syndicate NET master and
+    /// drive Ableton Link from that player, so Syndicate shows FOLLOW. Requires ENABLE SYNDICATE NET.
+    #[serde(default)]
+    pub syndicate_net: bool,
 }
 fn default_player() -> u8 {
     3
@@ -72,6 +76,7 @@ impl Default for DjLinkConfig {
             always_play: false,
             latency_ms: 0.0,
             sync_players: vec![],
+            syndicate_net: false,
         }
     }
 }
@@ -108,6 +113,8 @@ impl DjLinkConfig {
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub master: bool,
+    /// Syndicate NET role when enabled: "off", "Syndicate leads", "requesting", "synctl leads".
+    pub syndicate_net: String,
     pub tempo: f64,
     pub link_peers: u64,
     pub players: Vec<String>,
@@ -238,6 +245,17 @@ pub fn run(
     let clock = Arc::new(LinkClock::new(120.0));
     let mut brain = Brain::new(id.clone(), cfg.take_master);
     brain.sync_players = cfg.sync_players.clone();
+    let mut snet = if cfg.syndicate_net {
+        let s = crate::snet::Snet::open(iface.ip, &cfg.name)?;
+        log(&format!(
+            "Syndicate NET joined as \"{}\" ({})",
+            s.session.name, s.session.id
+        ));
+        Some(s)
+    } else {
+        None
+    };
+    let latency_us = (cfg.latency_ms * 1000.0).round() as i64;
     let mut buf = [0u8; 2048];
 
     // Join the network: hello x3, then claim our number in three stages (3 packets each, 300 ms).
@@ -304,6 +322,16 @@ pub fn run(
             }
             while let Some((n, from)) = recv(&net.beat, &mut buf) {
                 if let Some(c) = packets::parse_command(&buf[..n]) {
+                    if let packets::Command::Beat {
+                        from: player,
+                        bpm,
+                        beat_in_bar,
+                    } = c
+                        && snet.as_ref().is_some_and(|s| s.session.is_master())
+                        && brain.player_master().is_some_and(|p| p.number == player)
+                    {
+                        follow_beat(&*clock, bpm, beat_in_bar, latency_us);
+                    }
                     brain
                         .on_command(c, from, now)
                         .iter()
@@ -315,6 +343,37 @@ pub fn run(
                 .tick(now, playing_now)
                 .iter()
                 .for_each(|o| net.send(o));
+            if let Some(sn) = snet.as_mut() {
+                sn.poll(now);
+                if std::mem::take(&mut sn.session.taken_back) {
+                    log("clock taken back in Syndicate: holding DJ Link master again");
+                    brain.retake_master(now).iter().for_each(|o| net.send(o));
+                }
+                let player = brain.player_master().map(|p| p.status.and_then(|s| s.bpm));
+                sn.session.want_master = player.is_some();
+                if sn.session.is_master()
+                    && let Some(Some(bpm)) = player
+                    && (clock.sample().tempo - bpm).abs() > 0.005
+                    && (20.0..=999.0).contains(&bpm)
+                {
+                    clock.set_tempo(bpm);
+                }
+                let s = clock.sample();
+                let beat = s.beat.rem_euclid(65_536.0);
+                sn.tick(
+                    now,
+                    crate::snet::packets::Timeline {
+                        generation: 1,
+                        beat,
+                        link_beat: beat,
+                        bpm: s.tempo.clamp(0.0, 999.0),
+                        ratio: 1.0,
+                    },
+                );
+                for e in sn.session.events.drain(..) {
+                    log(&format!("Syndicate NET: {e}"));
+                }
+            }
             for e in brain.events.drain(..) {
                 log(&e);
             }
@@ -347,6 +406,12 @@ pub fn run(
                 if let Some(snap) = &snapshot {
                     let mut s = snap.lock().unwrap();
                     s.master = brain.master;
+                    s.syndicate_net = match snet.as_ref().map(|n| n.session.role) {
+                        None => "off".into(),
+                        Some(crate::snet::session::Role::Master) => "synctl leads".into(),
+                        Some(crate::snet::session::Role::Requesting) => "requesting".into(),
+                        Some(crate::snet::session::Role::Follower) => "Syndicate leads".into(),
+                    };
                     s.tempo = sample.tempo;
                     s.link_peers = sample.peers;
                     let mut players: Vec<_> = brain.peers.values().collect();
@@ -381,7 +446,29 @@ pub fn run(
     })();
     beat_running.store(false, Ordering::Relaxed);
     let _ = beat_thread.join();
+    if let Some(sn) = snet.as_mut() {
+        sn.poll(Instant::now());
+        sn.release();
+        for e in sn.session.events.drain(..) {
+            log(&format!("Syndicate NET: {e}"));
+        }
+    }
     result
+}
+
+/// While synctl leads Syndicate NET: pull Link tempo and phase onto the master player's beat.
+fn follow_beat(clock: &dyn Clock, bpm: f64, beat_in_bar: u8, latency_us: i64) {
+    if (20.0..=999.0).contains(&bpm) && (clock.sample().tempo - bpm).abs() > 0.005 {
+        clock.set_tempo(bpm);
+    }
+    // The beat was heard about `latency_us` before the packet arrived (same knob as master mode).
+    let s = clock.sample();
+    let at = s.micros - latency_us;
+    let beat_then = s.beat - (latency_us as f64 / 1e6) * s.tempo / 60.0;
+    let tolerance = 0.002 * s.tempo / 60.0; // 2 ms
+    if let Some(target) = clock::phase_target(beat_then, beat_in_bar, tolerance) {
+        clock.force_beat_at(target, at);
+    }
 }
 
 fn beat_loop(
@@ -447,8 +534,9 @@ pub fn run_foreground(cfg: &DjLinkConfig, seconds: u64, running: &Arc<AtomicBool
             thread::sleep(Duration::from_secs(1));
             let s = snap.lock().unwrap().clone();
             eprintln!(
-                "djlink: {} | Link {:.2} BPM, {} peer(s) | players: {}",
+                "djlink: {} | Syndicate NET: {} | Link {:.2} BPM, {} peer(s) | players: {}",
                 if s.master { "MASTER" } else { "follower" },
+                s.syndicate_net,
                 s.tempo,
                 s.link_peers,
                 if s.players.is_empty() {

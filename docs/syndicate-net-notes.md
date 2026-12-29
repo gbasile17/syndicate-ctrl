@@ -85,3 +85,11 @@ TimelineReference valid: |beat| < 1e9, 0 <= linkBeat < 65536, 0 <= BPM <= 999, 0
 ## Notes for an implementation
 - Handing back with kind 3 needs term > Syndicate's current term (read it from its heartbeats).
 - While we hold master, Syndicate's tempo controls are locked (FOLLOW). Always hand back on exit.
+
+## Implementation in synctl
+`src/snet/packets.rs` (encode/decode with the validation above), `src/snet/session.rs` (election:
+request -> grant, claim when nobody leads, heartbeats 5/1/7 every 500 ms and timeline 9 every 50 ms
+while leading, hand back on request / when not wanted / on exit), `src/snet/mod.rs` (multicast socket,
+joins 239.255.71.71 on every IPv4 interface). Used by `synctl djlink --syndicate-net`.
+Our status message advertises one deck numbered 200 (Syndicate validates 1-4 decks and first deck +
+count <= 261) so it does not take Syndicate's deck numbers.
