@@ -5,6 +5,7 @@ mod controller;
 mod deck_tempo;
 mod devices;
 mod display;
+mod djlink;
 mod eject_midi;
 mod feedback;
 mod input_link;
@@ -99,6 +100,27 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         seconds: u64,
     },
+    /// Make Syndicate the Pro DJ Link tempo master: join Ableton Link and appear as a DJ Link
+    /// player. Players in BEAT SYNC follow its tempo and beat. Do not run rekordbox on this machine.
+    Djlink {
+        /// Player number 1–4 that no real player uses (overrides djlink.player_number).
+        #[arg(long)]
+        player: Option<u8>,
+        /// Local IPv4 address on the DJ Link network (overrides djlink.interface).
+        #[arg(long)]
+        interface: Option<String>,
+        /// Report playing even without another Link peer (testing without Syndicate).
+        #[arg(long)]
+        always_play: bool,
+        /// Shift beat packets by this many ms (+ later, - earlier).
+        #[arg(long, allow_hyphen_values = true)]
+        latency_ms: Option<f64>,
+        /// Switch these players into BEAT SYNC when they appear, e.g. --sync 1 --sync 2.
+        #[arg(long = "sync")]
+        sync_players: Vec<u8>,
+        #[arg(long, default_value_t = 0)]
+        seconds: u64,
+    },
     /// Send one integer OSC command. This can change AUTO/PILOT playback.
     Send {
         /// Full OSC address, such as /AutoPilot/Feedback/Resend.
@@ -126,15 +148,31 @@ fn main() -> Result<()> {
             output_port,
             status_port,
             seconds,
-        } => bridge::run(
-            &config::load(&cli.config)?,
-            &port,
-            true,
-            seconds,
-            &running,
-            Some(&output_port),
-            status_port,
-        ),
+        } => {
+            let config = config::load(&cli.config)?;
+            let link = config.djlink.enabled.then(|| {
+                let (cfg, flag) = (config.djlink.clone(), running.clone());
+                std::thread::spawn(move || {
+                    if let Err(e) = djlink::run(&cfg, &flag, None) {
+                        eprintln!("djlink stopped: {e:#}");
+                    }
+                })
+            });
+            let result = bridge::run(
+                &config,
+                &port,
+                true,
+                seconds,
+                &running,
+                Some(&output_port),
+                status_port,
+            );
+            running.store(false, Ordering::Relaxed);
+            if let Some(handle) = link {
+                let _ = handle.join();
+            }
+            result
+        }
         Command::Bridge {
             port,
             live,
@@ -152,6 +190,30 @@ fn main() -> Result<()> {
         Command::Monitor { port, seconds } => midi::monitor(&port, seconds, &running),
         Command::Led { port, note, color } => midi::led(&port, note, color, &running),
         Command::Listen { seconds } => osc::listen(&config::load(&cli.config)?, seconds, &running),
+        Command::Djlink {
+            player,
+            interface,
+            always_play,
+            latency_ms,
+            sync_players,
+            seconds,
+        } => {
+            let mut cfg = config::load(&cli.config)?.djlink;
+            if let Some(p) = player {
+                cfg.player_number = p;
+            }
+            if let Some(i) = interface {
+                cfg.interface = i;
+            }
+            if let Some(l) = latency_ms {
+                cfg.latency_ms = l;
+            }
+            cfg.always_play |= always_play;
+            if !sync_players.is_empty() {
+                cfg.sync_players = sync_players;
+            }
+            djlink::run_foreground(&cfg, seconds, &running)
+        }
         Command::Send { address, value } => osc::send(&config::load(&cli.config)?, &address, value),
     }
 }

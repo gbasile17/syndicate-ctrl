@@ -20,6 +20,9 @@ pub struct Config {
     /// Optional compiled controller modules. Empty preserves existing device defaults.
     #[serde(default)]
     pub controllers: Vec<ControllerConfig>,
+    /// Optional Pro DJ Link tempo master (virtual player following Ableton Link).
+    #[serde(default)]
+    pub djlink: crate::djlink::DjLinkConfig,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -87,6 +90,7 @@ pub fn load(path: &Path) -> Result<Config> {
                 .all(|c| (1..=4).contains(&c.initial_deck)),
         "controllers supports at most 16 entries with initial_deck 1–4"
     );
+    config.djlink.validate()?;
     if let Some(addresses) = &config.eject_addresses {
         anyhow::ensure!(
             addresses.iter().all(|address| address.starts_with('/')

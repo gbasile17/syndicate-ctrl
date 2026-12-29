@@ -98,6 +98,7 @@ mod tests {
             master_bpm_step: 0.1,
             volume_step: 0.005,
             controllers: vec![],
+            djlink: Default::default(),
         };
         send(&config, "/test", 1).unwrap();
         let mut bytes = [0; 1024];

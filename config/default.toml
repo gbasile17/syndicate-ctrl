@@ -11,3 +11,14 @@ volume_step = 0.005
 # Eject uses a dedicated virtual MIDI source. Learn its four controls in the app.
 eject_midi = true
 # Optional verified eject_addresses (four full OSC paths) override MIDI. See README.md.
+
+# Pro DJ Link tempo master: Syndicate's Ableton Link clock drives players in BEAT SYNC.
+# See docs/djlink.md. Do not run rekordbox on the same computer (UDP ports 50000-50002).
+[djlink]
+enabled = false        # also start it with `synctl run`; `synctl djlink` runs it alone
+player_number = 3      # a number 1-4 that no real player uses
+name = "Syndicate"
+interface = ""         # local IPv4 on the DJ Link network; empty = auto (link-local first)
+take_master = true     # hold master whenever no other device does
+sync_players = []      # e.g. [1, 2] = switch those players into BEAT SYNC when they appear
+latency_ms = 0.0       # + sends beats later, - earlier; tune by ear
