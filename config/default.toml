@@ -7,8 +7,6 @@ feedback_bind = "127.0.0.1:9096"
 master_bpm_step = 0.1
 # Normalized mixer fader change per encoder step (0.005 = 0.5% of the range).
 volume_step = 0.005
-# Two LC6000 auto-discovery slots are enabled by default (initial decks 1 and 2).
-# Set lc6000 = [] to disable them. See README for endpoint-ID overrides.
 
 # Eject uses a dedicated virtual MIDI source. Learn its four controls in the app.
 eject_midi = true

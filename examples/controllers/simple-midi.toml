@@ -1,0 +1,14 @@
+# Opt-in example. Edit input_name to match `synctl ports` before testing.
+address_root = "/Syndicate"
+command_destination = "127.0.0.1:9090"
+feedback_bind = "127.0.0.1:9096"
+eject_midi = false
+
+[[controllers]]
+driver = "simple-midi"
+input_name = "Example MIDI Keyboard"
+initial_deck = 1
+
+[controllers.options]
+play_note = 60
+cue_note = 61

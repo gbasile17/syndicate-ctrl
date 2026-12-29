@@ -1,6 +1,6 @@
 # syndicate-ctrl
 
-A Rust MIDI-to-OSC bridge for controlling **Syndicate** with an **Ableton Push 2** and up to two **Denon DJ LC6000 PRIME** controllers.
+A Rust MIDI-to-OSC bridge for controlling **Syndicate** with an **Ableton Push 2**, plus a module interface for adding other MIDI controllers.
 
 The executable is **`synctl`**.
 
@@ -8,8 +8,7 @@ The executable is **`synctl`**.
 
 - Four-deck Push mapping: hot cues, transport, loops, bar jumps, tempo, volume, and browser navigation.
 - Push USB display and feedback-driven pad LEDs.
-- Independent LC6000 deck selection with **Shift + Slip**, then **pad 1–4**.
-- LC6000 transport, hot cues, loop controls, pitch-fader pickup, browser/load controls, and LED feedback.
+- Compiled controller modules with shared discovery, recovery, status, and LED output. See [Adding a controller module](docs/adding-a-controller.md).
 - Automatic recovery from MIDI disconnects, output failures, and application feedback loss.
 - Read-only local status dashboard at **http://127.0.0.1:9097/**.
 
@@ -17,11 +16,9 @@ Syndicate remains authoritative. The bridge follows OSC feedback and discards pe
 
 ## Status and requirements
 
-Developed on **Apple Silicon macOS**, with Rust and Cargo. macOS-specific CoreMIDI code supports device discovery and safe LC6000 input/output pairing.
+Developed on **Apple Silicon macOS**, with Rust and Cargo. macOS-specific CoreMIDI code supports device discovery and input/output pairing.
 
 - Push controls and display have been tested on hardware. Keep the Push power adapter connected in addition to USB.
-- LC6000 support has automated and virtual-device tests; physical two-unit validation is still required.
-- Jog scratching, the LC6000 jog LCD, needle strip, and extra pad modes are **not implemented**.
 - Push Eject uses an optional application MIDI mapping and is **not confirmed working**.
 - Other operating systems have not been validated.
 
@@ -85,21 +82,6 @@ The eight main encoders form four **tempo / volume** pairs. Tap Tempo selects th
 
 See the [control and operations guide](docs/control-guide.md) for cue behavior, loading, LEDs, configuration, and limitations.
 
-## LC6000 controllers
-
-Two discovery slots are enabled by default. Connect each LC6000 to the computer's USB system, not to a standalone player.
-
-- Press **Shift + Slip**, then **pad 1–4**, to choose any deck independently.
-- Held controls are released on the old deck before switching.
-- The pitch fader uses pickup and respects the application's tempo lock.
-- The status page shows each controller's deck assignment and MIDI input ID.
-- Initial automatic assignments are Decks 1 and 2. Runtime selections survive reconnection, but are not saved across bridge restarts.
-
-Use `cargo run -- ports` to inspect endpoint IDs. Explicit input/output ID configuration can preserve physical-unit identity across restarts.
-Set top-level `lc6000 = []` in the configuration to disable LC6000 discovery.
-
-See [LC6000 setup and mappings](docs/control-guide.md#two-lc6000-prime-controllers) and [protocol research](docs/lc6000-research.md).
-
 ## Recovery and safety
 
 MIDI discovery, display output, and LED output retry independently, with delays capped at five seconds.
@@ -109,6 +91,15 @@ The bridge does not deliberately replay failed actions or send a general Stop du
 **UDP cannot guarantee delivery**, and a short application restart may not be identifiable. Check playback after an interruption.
 
 The status server binds only to **127.0.0.1** and exposes no playback or restart controls. It does not require an external web service.
+
+## Adding controller modules
+
+Start with [Adding a controller module](docs/adding-a-controller.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+The working `simple-midi` module is an opt-in reference with configurable Play/Pause and Cue notes.
+New MIDI modules register in `src/devices/registry.rs` and use the shared runtime for discovery, recovery, status, and LED output.
+They do not need to modify the main bridge loop.
+
+The Push uses this runtime too. The Push adapter preserves its existing mappings and owns its USB/LED and eject services.
 
 ## Development and tests
 
@@ -132,8 +123,9 @@ Main implementation areas:
 | Files | Responsibility |
 | --- | --- |
 | `src/bridge.rs`, `src/input_link.rs`, `src/recovery.rs` | Runtime, device discovery, and recovery |
-| `src/controller.rs`, `src/browser.rs` | Push input mapping |
-| `src/lc6000.rs`, `src/lc6000_link.rs` | LC6000 mapping, deck selection, and paired outputs |
+| `src/devices/push.rs`, `src/devices/push_service.rs` | Push module adapter and device-owned presentation/eject services |
+| `src/controller.rs`, `src/browser.rs` | Tested Push input-mapping logic used by the adapter |
+| `src/devices/` | Controller interface, registry, shared runtime, typed actions, pickup, and MIDI feedback |
 | `src/feedback.rs` | Application state from OSC |
 | `src/display.rs`, `src/pad_leds.rs` | Push presentation |
 | `src/status.rs`, `assets/status.html` | Local status dashboard |
@@ -141,8 +133,8 @@ Main implementation areas:
 ## Documentation
 
 - [Control and operations guide](docs/control-guide.md)
-- [LC6000 protocol research](docs/lc6000-research.md)
 - [Architecture](docs/design.md)
+- [Adding a controller module](docs/adding-a-controller.md)
 - [Syndicate user guide](https://untitledaudiosyndicate.com/user-guide/index.html)
 
 ## License

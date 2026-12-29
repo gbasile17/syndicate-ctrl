@@ -22,7 +22,7 @@ async function poll(){
   const outputs=s.components.filter(c=>['display','leds'].includes(c.name.split(':')[0]));const degraded=outputs.some(c=>!['online','disabled'].includes(c.state));
   $('banner').className=s.controls_ready?'good':'';
   $('banner').textContent=s.controls_ready?(degraded?'Controls ready · presentation recovering':'Controls ready'):'Controls paused · waiting for connection and feedback';
-  $('summary').textContent=s.mode+' · Uptime '+duration(s.uptime_seconds)+' · Feedback '+(s.feedback_age_seconds===null?'not received':s.feedback_age_seconds.toFixed(1)+'s ago')+' · MIDI generation '+s.input_generation;
+  $('summary').textContent=s.mode+' · Uptime '+duration(s.uptime_seconds)+' · Feedback '+(s.feedback_age_seconds===null?'not received':s.feedback_age_seconds.toFixed(1)+'s ago')+' · Max MIDI generation '+s.input_generation;
   $('connections').replaceChildren(...s.components.map(c=>{const card=el('article',undefined,'card');const head=el('div',undefined,'head');head.append(el('h2',c.name.split(':').slice(1).join(':')),el('span',c.state,'badge '+c.state));card.append(head,el('p',c.detail,'detail'));return card;}));
   $('decks').replaceChildren(...s.decks.map(d=>{const card=el('article',undefined,'card deck');card.append(el('strong','DECK '+d.number),el('div',d.loaded===false?'Empty':d.title||'Unknown','track'),el('div',(d.playing===true?'Playing':d.playing===false?'Paused':'Unknown')+(d.bpm?' · '+d.bpm.toFixed(1)+' BPM':''),'muted'));return card;}));
   $('events').replaceChildren(...s.events.slice().reverse().map(e=>{const row=el('div',undefined,'event');row.append(el('time','+'+duration(e.seconds)),el('span',e.message));return row;}));

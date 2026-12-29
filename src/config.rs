@@ -17,25 +17,25 @@ pub struct Config {
     pub master_bpm_step: f32,
     #[serde(default = "default_volume_step")]
     pub volume_step: f32,
-    #[serde(default = "default_lc6000")]
-    pub lc6000: Vec<Lc6000Config>,
+    /// Optional compiled controller modules. Empty preserves existing device defaults.
+    #[serde(default)]
+    pub controllers: Vec<ControllerConfig>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Lc6000Config {
-    pub initial_deck: usize,
+pub struct ControllerConfig {
+    pub driver: String,
+    pub input_name: Option<String>,
     pub input_id: Option<String>,
     pub output_id: Option<String>,
+    #[serde(default = "default_deck")]
+    pub initial_deck: usize,
+    #[serde(default)]
+    pub options: toml::Table,
 }
-pub fn default_lc6000() -> Vec<Lc6000Config> {
-    (1..=2)
-        .map(|initial_deck| Lc6000Config {
-            initial_deck,
-            input_id: None,
-            output_id: None,
-        })
-        .collect()
+fn default_deck() -> usize {
+    1
 }
 
 fn default_volume_step() -> f32 {
@@ -80,25 +80,13 @@ pub fn load(path: &Path) -> Result<Config> {
         "volume_step must be between 0.001 and 0.1 of the normalized fader range"
     );
     anyhow::ensure!(
-        config.lc6000.len() <= 2
+        config.controllers.len() <= 16
             && config
-                .lc6000
+                .controllers
                 .iter()
                 .all(|c| (1..=4).contains(&c.initial_deck)),
-        "lc6000 supports at most two controllers with initial_deck 1–4"
+        "controllers supports at most 16 entries with initial_deck 1–4"
     );
-    if config.lc6000.len() == 2 {
-        let a = &config.lc6000[0];
-        let b = &config.lc6000[1];
-        anyhow::ensure!(
-            a.input_id.is_none() || a.input_id != b.input_id,
-            "LC6000 input IDs must be distinct"
-        );
-        anyhow::ensure!(
-            a.output_id.is_none() || a.output_id != b.output_id,
-            "LC6000 output IDs must be distinct"
-        );
-    }
     if let Some(addresses) = &config.eject_addresses {
         anyhow::ensure!(
             addresses.iter().all(|address| address.starts_with('/')

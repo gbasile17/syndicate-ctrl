@@ -6,7 +6,9 @@ use crate::{
     tempo::{self, MasterTempo},
     volume::{self, Volumes},
 };
-use rosc::{OscMessage, OscPacket, OscType};
+#[cfg(test)]
+use rosc::OscPacket;
+use rosc::{OscMessage, OscType};
 use std::time::Instant;
 
 /// Physical layout: note 36 is bottom-left; deck 1 occupies the top two rows.
@@ -97,12 +99,23 @@ impl Controller {
         Ok(messages)
     }
 
+    #[cfg(test)]
     pub fn feedback(&mut self, packet: &OscPacket, root: &str) {
+        let mut state = self.state.clone();
+        state.apply_packet(packet, root);
+        self.observe(&state);
+    }
+
+    /// Import authoritative application fields without overwriting device-local UI intent.
+    pub fn observe(&mut self, state: &State) {
         let previous_bpm = self.state.master_bpm;
         let previous_volumes = self.state.volumes;
         let previous_cues = self.state.decks.each_ref().map(|deck| deck.current_cue);
         let previous_decks = self.state.decks.clone();
-        self.state.apply_packet(packet, root);
+        self.state.master_bpm = state.master_bpm;
+        self.state.volumes = state.volumes;
+        self.state.palette = state.palette;
+        self.state.decks = state.decks.clone();
         self.deck_tempos.observe(&previous_decks, &self.state.decks);
         for (deck, previous) in previous_cues.iter().enumerate() {
             if self.state.decks[deck].current_cue != *previous {

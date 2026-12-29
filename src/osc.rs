@@ -97,7 +97,7 @@ mod tests {
             eject_midi: false,
             master_bpm_step: 0.1,
             volume_step: 0.005,
-            lc6000: vec![],
+            controllers: vec![],
         };
         send(&config, "/test", 1).unwrap();
         let mut bytes = [0; 1024];

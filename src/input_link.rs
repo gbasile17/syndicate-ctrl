@@ -10,19 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn accepted(bytes: &[u8]) -> Option<[u8; 3]> {
-    if bytes == [0xfe] {
-        return Some([0xfe, 0, 0]);
-    }
-    if bytes.len() == 3
-        && ((matches!(bytes[0], 0x80 | 0x90) && (36..=99).contains(&bytes[1]) && bytes[2] <= 127)
-            || matches!(bytes, [0xb0, 3 | 9 | 14 | 20..=27 | 71..=79, 0..=127]))
-    {
-        Some([bytes[0], bytes[1], bytes[2]])
-    } else {
-        None
-    }
-}
+use crate::devices::profile::InputProfile;
+#[cfg(test)]
+use crate::devices::push::decode as accepted;
 struct Connected {
     // Dropped before the receiver, so callbacks cannot outlive this generation.
     _connection: MidiInputConnection<()>,
@@ -31,15 +21,10 @@ struct Connected {
     overflow: Arc<AtomicBool>,
     heartbeat: Option<Instant>,
 }
-#[derive(Clone, Copy)]
-enum DeviceKind {
-    Push,
-    Lc6000,
-}
 pub struct InputLink {
-    name: String,
-    kind: DeviceKind,
+    profile: InputProfile,
     selected_id: Option<String>,
+    current_id: Option<String>,
     excluded_ids: Vec<String>,
     connected: Option<Connected>,
     retry: Retry,
@@ -48,11 +33,11 @@ pub struct InputLink {
     pub last_error: Option<String>,
 }
 impl InputLink {
-    pub fn new(name: &str, now: Instant) -> Self {
+    pub fn with_profile(profile: InputProfile, selected_id: Option<String>, now: Instant) -> Self {
         Self {
-            name: name.into(),
-            kind: DeviceKind::Push,
-            selected_id: None,
+            profile,
+            selected_id,
+            current_id: None,
             excluded_ids: vec![],
             connected: None,
             retry: Retry::new(now),
@@ -61,14 +46,20 @@ impl InputLink {
             last_error: None,
         }
     }
-    pub fn lc6000(id: Option<String>, now: Instant) -> Self {
-        let mut link = Self::new("LC6000", now);
-        link.kind = DeviceKind::Lc6000;
-        link.selected_id = id;
-        link
+    #[cfg(test)]
+    pub fn new(name: &str, now: Instant) -> Self {
+        Self::with_profile(
+            InputProfile {
+                ports: crate::devices::profile::PortMatch::Exact(name.into()),
+                decode: accepted,
+                bind_first: false,
+            },
+            None,
+            now,
+        )
     }
     pub fn selected_id(&self) -> Option<&str> {
-        self.selected_id.as_deref()
+        self.current_id.as_deref().or(self.selected_id.as_deref())
     }
     pub fn exclude(&mut self, ids: Vec<String>) {
         self.excluded_ids = ids;
@@ -83,23 +74,22 @@ impl InputLink {
             .ports()
             .into_iter()
             .filter(|p| {
-                let name_matches = input.port_name(p).is_ok_and(|n| match self.kind {
-                    DeviceKind::Push => n == self.name,
-                    DeviceKind::Lc6000 => n.to_uppercase().contains("LC6000"),
-                });
+                let name_matches = input
+                    .port_name(p)
+                    .is_ok_and(|n| self.profile.ports.matches(&n));
                 name_matches
                     && self.selected_id.as_ref().is_none_or(|id| *id == p.id())
                     && !self.excluded_ids.contains(&p.id())
             })
             .collect();
-        if matches!(self.kind, DeviceKind::Lc6000) && self.selected_id.is_none() {
+        if self.profile.bind_first && self.selected_id.is_none() {
             ports.sort_by_key(|p| p.id());
             ports.truncate(1);
         }
         if ports.len() != 1 {
             bail!(
                 "Expected one MIDI input {:?}; found {}",
-                self.name,
+                self.profile.ports.label(),
                 ports.len()
             );
         }
@@ -110,23 +100,13 @@ impl InputLink {
         let (tx, rx) = mpsc::sync_channel(1024);
         let overflow = Arc::new(AtomicBool::new(false));
         let callback_overflow = overflow.clone();
-        let kind = self.kind;
+        let decode = self.profile.decode;
         let connection = input
             .connect(
                 &port,
                 "synctl bridge",
                 move |_, bytes, _| {
-                    let packet = match kind {
-                        DeviceKind::Push => accepted(bytes),
-                        DeviceKind::Lc6000 => match bytes {
-                            [
-                                status @ (0x80 | 0x90 | 0xb0),
-                                number @ 0..=127,
-                                value @ 0..=127,
-                            ] => Some([*status, *number, *value]),
-                            _ => None,
-                        },
-                    };
+                    let packet = decode(bytes);
                     if let Some(bytes) = packet
                         && tx.try_send(bytes).is_err()
                     {
@@ -136,7 +116,8 @@ impl InputLink {
                 (),
             )
             .map_err(|e| anyhow!(e.to_string()))?;
-        if matches!(self.kind, DeviceKind::Lc6000) {
+        self.current_id = Some(port.id());
+        if self.profile.bind_first {
             self.selected_id = Some(port.id());
         }
         self.connected = Some(Connected {
@@ -152,7 +133,8 @@ impl InputLink {
         self.last_error = None;
         println!(
             "MIDI connected: {} (generation {})",
-            self.name, self.generation
+            self.profile.ports.label(),
+            self.generation
         );
         Ok(())
     }

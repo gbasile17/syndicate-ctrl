@@ -4,22 +4,22 @@
 
 ## Ownership
 
-- The bridge loop owns the UDP feedback socket and authoritative application state.
+- The bridge loop owns the UDP feedback socket and authoritative application state, with no device-specific mapping or output lifecycle.
 - Each MIDI input connection owns a bounded queue and a connection generation.
 - The Push presentation worker owns USB display and LED output.
-- Each LC6000 has independent deck selection, held-control state, pitch pickup, and an LED worker.
+- Each optional controller module has its own held-control state, connection generation, and LED worker.
 - The local HTTP server reads status snapshots. It has no playback-control endpoints.
 
 ## Data flow
 
 ```text
-Push 2 MIDI ──────────┐
-LC6000 1 MIDI ────────┼──> input mapping ──> OSC commands ──> Syndicate
-LC6000 2 MIDI ────────┘                                      │
-                                                            │ OSC feedback
-                                                            ▼
+Push 2 MIDI ───────────┐
+Controller module MIDI ─┴──> input mapping ──> OSC commands ──> Syndicate
+                                                              │
+                                                              │ OSC feedback
+                                                              ▼
                          status page <── application state ──┬──> Push display / LEDs
-                                                            └──> LC6000 LEDs
+                                                             └──> module LEDs
 ```
 
 ## Safety and recovery
@@ -37,7 +37,17 @@ UDP does not guarantee delivery, and the application provides no session identif
 
 ## Scope
 
-The current mapping covers the Push 2 and up to two LC6000 PRIME controllers. See the [control guide](control-guide.md) for assignments and limitations.
-The LC6000 jog LCD and scratch behavior remain outside the documented protocol/API available to this implementation.
+The built-in mapping covers the Push 2. A `simple-midi` reference module shows how to add other controllers. See the [control guide](control-guide.md) for assignments and limitations.
+Turntable-style controllers are out of scope: Syndicate has no documented scratch or jog-position API.
 
-The implementation is organized by responsibility rather than device UI layout. New controllers should have independent identity, state, recovery, and output handling, while sharing authoritative application feedback.
+## Controller module boundary
+
+`src/devices/mod.rs` defines the compiled `Driver` interface and registration descriptor. `registry.rs` is the single module factory table.
+The generic runtime owns MIDI discovery, connection generations, readiness gates, reset filtering, status, and output workers for all controllers, including the Push.
+Registrations can attach a device-owned service for specialized output. The Push service owns its USB/LED worker and virtual eject MIDI endpoint.
+Protocol modules receive read-only application state and return typed actions or complete LED frames. They do not own OSC sockets.
+`devices/controls.rs` provides shared absolute pickup logic; `devices/action.rs` centralizes common command routes and validates values.
+
+The Push and optional modules all use this runtime. Device-local state, such as requested browser focus and eject-hold indicators, remains inside each adapter and is overlaid only for its presentation.
+A device reconnect resets that device, while application loss resets all modules. The runtime requests a feedback resend when an input connection changes.
+This is a compiled module API, not a dynamic plugin ABI. See [Adding a controller module](adding-a-controller.md) for the extension workflow and current boundaries.

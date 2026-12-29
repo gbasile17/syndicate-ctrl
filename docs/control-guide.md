@@ -52,7 +52,7 @@ Open **http://127.0.0.1:9097/** while `run` or `bridge` is running.
 The small read-only dashboard shows:
 
 - Push MIDI, USB display, pad LEDs, application feedback, and optional eject MIDI status.
-- Whether controls are ready, feedback age, uptime, and MIDI connection generation.
+- Whether controls are ready, feedback age, uptime, and the highest MIDI connection generation across modules.
 - Four deck titles, playback states, and BPM values received from the app.
 - The last 40 connection/status changes, including output error details.
 
@@ -81,10 +81,10 @@ The live `run` and controls-only `bridge` commands remain running through ordina
 - **USB display:** open/write errors close the failed handle and retry independently. MIDI control remains active if its port is healthy.
 - **LED output:** retries separately from USB. Reconnection restores the palette and complete LED state. MIDI input reconnection forces presentation handles to reopen.
 - **Syndicate:** unconnected UDP sends avoid persistent connection-refused errors. Resend probes continue while the app is unavailable. Failed commands are discarded, never queued for a later app session.
-- **Feedback:** after a timeout or input reconnection, controls wait for Loaded feedback on all four decks and Playing/PlayPending on loaded decks. Enable Item Info, Playing, and PlayPending for all decks.
+- **Feedback:** after an application timeout, controls wait for fresh Loaded feedback on all four decks and Playing/PlayPending on loaded decks. A device reconnect clears only that module's state, requests a resend, and resumes against valid shared transport feedback without resetting other devices. Enable Item Info, Playing, and PlayPending for all decks.
 - **Optional MIDI eject:** failure does not stop other controls. Output creation is retried; requests made while unavailable are discarded.
 
-Recovery clears pad/button holds, browser selection, pending volume/tempo turns, and eject holds. Select a browser pane again after recovery.
+Device recovery clears that module's pad/button holds, browser selection, pending volume/tempo turns, and eject holds. Application recovery clears these for every module. Select a browser pane again after recovery.
 Input received while waiting for synchronization is discarded. Release and press controls again after recovery; no old press is replayed.
 At a detected loss boundary, synctl attempts one release for each cue it held. These releases are not retained for replay on recovery.
 It does not send a general Stop, change app modes, or eject a track as part of recovery.
@@ -107,76 +107,6 @@ cargo test bridge_survives_application_restart -- --ignored --nocapture
 Hardware validation: test while not performing. Disconnect/reconnect the Push, then restart Syndicate with the bridge left running.
 Check that controls resume after synchronization, old actions do not replay, and the display and LEDs return.
 Keep the Push power adapter connected during normal use.
-
-## Two LC6000 PRIME controllers
-
-synctl supports up to two LC6000 PRIME units alongside the Push. The Push mapping is unchanged.
-Connect the LC6000 units by USB to the computer, not to a standalone player. Close other software that maps their MIDI ports.
-The default configuration enables two auto-discovery slots. No LC6000 needs to be connected when the bridge starts.
-
-### Select any deck
-
-On either controller, press **Shift + Slip**, then press **pad 1, 2, 3, or 4** to select that deck.
-The first four pads flash in selection mode. Shift + Slip again cancels selection.
-Selection does not fire a hot cue. Each unit has its own assignment; it is not restricted to a 1/3 or 2/4 pair.
-The jog ring uses a fixed color for the selected deck. The local status UI shows the deck number and input endpoint ID.
-Held cues and pitch-bend buttons are released against the old deck before switching. Their later physical releases do not affect the new deck.
-Tempo pickup resets on every deck change. Assignments survive device and application reconnection within the same bridge process.
-
-### Initial mappings
-
-| LC6000 control | Syndicate action |
-| --- | --- |
-| Play/Pause | PlayPause on selected deck |
-| Cue | Native Cue press/release |
-| Pads 1–8 | Hot cues, using the same paused-momentary / playing-latched policy as Push |
-| Beat Jump − / + | Back / forward one bar |
-| Loop In / Out | Native loop points; halve / double when looping |
-| Auto Loop knob press | Toggle app's default loop |
-| Auto Loop knob turn | Halve / double an active loop |
-| Sync / Master | TempoSync / TempoMaster |
-| Pitch − / + | Hold PhaseMinus / PhasePlus; release resets the hold |
-| Pitch fader | TempoSlider, with 14-bit decoding and pickup |
-| Back / Forward | Browser folder pane / track pane |
-| Select knob turn | Browser up/down; reasserts that controller's pane |
-| Select knob press | Load selected browser item onto selected deck; blocked while playing or pending |
-
-Fader changes wait for matching feedback and discard queued changes after 500 ms without confirmation.
-External slider changes re-arm pickup. Synced followers remain locked. Enable TempoSlider and TempoSliderEnabled feedback.
-Loop, playback, sync and populated-cue LEDs follow application feedback. Master ownership has no verified feedback, so its LED is not claimed as confirmed.
-Cue pad colors identify the selected deck in this first implementation; they do not reproduce the app's individual cue colors.
-
-**Not mapped yet:** scratching/jog motion, jog LCD, needle strip, track-skip buttons, censor, vinyl, standalone slip, key lock, roll/slicer/loop pad modes, and parameter buttons.
-Unsupported controls do not send speculative commands. The app has no documented scratch-position API; the public LC6000 specification omits the jog LCD protocol.
-
-### Identity and configuration
-
-Auto-discovery selects distinct input endpoint IDs and keeps those IDs for the lifetime of the bridge, including reconnects.
-Initial auto-assignment is Deck 1 and Deck 2; it does not imply physical left/right identity. Use the deck selector to choose any deck.
-To preserve a physical unit's slot across bridge restarts, run `synctl ports` and pin its displayed endpoint IDs:
-
-```toml
-# Optional overrides in config/default.toml; replace example IDs with actual IDs.
-[[lc6000]]
-initial_deck = 1
-input_id = "ACTUAL_FIRST_INPUT_ID"
-output_id = "ACTUAL_FIRST_OUTPUT_ID"
-
-[[lc6000]]
-initial_deck = 2
-input_id = "ACTUAL_SECOND_INPUT_ID"
-output_id = "ACTUAL_SECOND_OUTPUT_ID"
-```
-
-On macOS, automatic LED pairing requires a unique output on the same CoreMIDI entity/device as the input.
-It never pairs duplicate controller names arbitrarily. Configure `output_id` if automatic pairing is ambiguous.
-Set top-level `lc6000 = []` to disable discovery. Non-macOS output pairing requires explicit output IDs.
-The default initial assignments apply on process restart; the most recent runtime deck selections are not saved to disk.
-Each controller reconnects independently. MIDI output runs on separate workers so it cannot block Push input.
-LC6000 controls can work while Push is absent. Dry-run mode sends no LC6000 LED output.
-
-**Hardware validation is required:** test both controllers, selector behavior, pitch direction/byte order, LED colors, and reconnects before performance use.
-See [research and protocol boundaries](lc6000-research.md). Avoid simultaneous held cue gestures from multiple devices on the same deck until that interaction is validated.
 
 ## Library navigation
 

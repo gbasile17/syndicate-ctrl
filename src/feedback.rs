@@ -13,6 +13,7 @@ pub struct Deck {
     pub key: String,
     pub bpm: Option<f32>,
     pub progress: Option<f32>,
+    pub duration: Option<f32>,
     pub cues: Option<[u8; 8]>,
     pub loop_active: Option<bool>,
     pub loop_start: Option<f32>,
@@ -196,7 +197,7 @@ impl State {
                     OscType::String(artist),
                     OscType::String(key),
                     OscType::Float(bpm),
-                    OscType::Float(_),
+                    OscType::Float(duration),
                     OscType::Int(_),
                     OscType::Int(_),
                     OscType::String(_),
@@ -208,7 +209,9 @@ impl State {
                 if changed_track {
                     deck.current_cue = None;
                     deck.cue_pressed = [false; 8];
+                    deck.progress = None;
                 }
+                deck.duration = (duration.is_finite() && *duration > 0.0).then_some(*duration);
                 deck.title = title;
                 deck.artist = artist;
                 deck.key = key.chars().take(32).collect();
@@ -512,6 +515,39 @@ mod tests {
         state.apply(&message("Deck/1/BPM", vec![OscType::Float(125.0)]));
         state.apply(&info);
         assert_eq!(state.decks[0].bpm, Some(125.0));
+    }
+    #[test]
+    fn duration_is_validated_and_track_replacement_invalidates_seek_position() {
+        let mut state = State::default();
+        let info = |title: &str, duration: f32| {
+            message(
+                "Deck/1/TrackInfo",
+                vec![
+                    OscType::String(title.into()),
+                    OscType::String("Artist".into()),
+                    OscType::String("Am".into()),
+                    OscType::Float(120.0),
+                    OscType::Float(duration),
+                    OscType::Int(10),
+                    OscType::Int(40),
+                    OscType::String("track".into()),
+                ],
+            )
+        };
+        state.apply(&info("A", 100.0));
+        assert_eq!(state.decks[0].duration, Some(100.0));
+        state.apply(&message("Deck/1/Progress", vec![OscType::Float(0.5)]));
+        state.apply(&info("A", 100.0));
+        assert_eq!(state.decks[0].progress, Some(0.5));
+        state.apply(&info("B", 200.0));
+        assert_eq!(state.decks[0].progress, None);
+        for duration in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            state.apply(&info("B", duration));
+            assert_eq!(state.decks[0].duration, None);
+        }
+        state.apply(&info("B", 200.0));
+        state.apply(&message("Deck/1/Loaded", vec![OscType::Int(0)]));
+        assert_eq!(state.decks[0].duration, None);
     }
     #[test]
     fn malformed_fields_are_ignored() {
