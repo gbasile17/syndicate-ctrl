@@ -28,8 +28,8 @@ use vcdj::{Brain, Fatal, Outgoing};
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DjLinkConfig {
-    /// Start the virtual player together with `synctl run`.
-    #[serde(default)]
+    /// Start the virtual player together with `synctl run` (default on).
+    #[serde(default = "default_true")]
     pub enabled: bool,
     /// Player number 1–4 not used by a real player (needed to send status and be master).
     #[serde(default = "default_player")]
@@ -53,7 +53,8 @@ pub struct DjLinkConfig {
     pub sync_players: Vec<u8>,
     /// Two-way sync with Syndicate: while a player is tempo master, take Syndicate NET master and
     /// drive Ableton Link from that player, so Syndicate shows FOLLOW. Requires ENABLE SYNDICATE NET.
-    #[serde(default)]
+    /// Default on.
+    #[serde(default = "default_true")]
     pub syndicate_net: bool,
 }
 fn default_player() -> u8 {
@@ -68,7 +69,7 @@ fn default_true() -> bool {
 impl Default for DjLinkConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             player_number: default_player(),
             name: default_name(),
             interface: String::new(),
@@ -76,7 +77,7 @@ impl Default for DjLinkConfig {
             always_play: false,
             latency_ms: 0.0,
             sync_players: vec![],
-            syndicate_net: false,
+            syndicate_net: true,
         }
     }
 }

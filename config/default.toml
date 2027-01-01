@@ -15,11 +15,11 @@ eject_midi = true
 # Pro DJ Link tempo master: Syndicate's Ableton Link clock drives players in BEAT SYNC.
 # See docs/djlink.md. Do not run rekordbox on the same computer (UDP ports 50000-50002).
 [djlink]
-enabled = false        # also start it with `synctl run`; `synctl djlink` runs it alone
+enabled = true         # also start it with `synctl run`; `synctl djlink` runs it alone
 player_number = 3      # a number 1-4 that no real player uses
 name = "Syndicate"
 interface = ""         # local IPv4 on the DJ Link network; empty = auto (link-local first)
 take_master = true     # hold master whenever no other device does
 sync_players = []      # e.g. [1, 2] = switch those players into BEAT SYNC when they appear
 latency_ms = 0.0       # + sends beats later, - earlier; tune by ear
-syndicate_net = false  # two-way: when a player is master, Syndicate follows it (needs ENABLE SYNDICATE NET)
+syndicate_net = true   # two-way: when a player is master, Syndicate follows it (needs ENABLE SYNDICATE NET)
